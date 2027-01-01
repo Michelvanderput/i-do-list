@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bruiloftsplanner</title>
+<meta name="claude:search" content="Een Nederlandstalige planner voor een kerstbruiloft, in bourgondisch rood, crème en donkergroen. Vijf tabbladen: gastenlijst met allergieën, tafelindeling op een plattegrond, dagprogramma, benodigdheden met leveranciers en status, en een to-do die zichzelf vult. Ook te vinden als wedding planner, tafelschikking of draaiboek.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gloock&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <svg id="garland" viewBox="0 0 1400 130" preserveAspectRatio="xMidYMin slice" aria-hidden="true"></svg>
+  <div class="wrap head">
+    <div><h1 id="title">Onze kerstbruiloft</h1><p id="subtitle"></p></div>
+    <div class="row">
+      <button class="ghost" data-act="settings" id="btn-settings">Bruidspaar en datum</button>
+      <button class="ghost" data-act="backup" id="btn-backup">Back-up</button>
+    </div>
+  </div>
+</header>
+<nav aria-label="Onderdelen"><div class="wrap tabs" id="tabs"></div></nav>
+<p id="notice" role="status" hidden></p>
+
+<main class="wrap" id="main">
+  <section id="tab-gasten" hidden>
+    <div class="bar"><h2>Genodigden</h2>
+      <div class="row">
+        <button data-act="add" data-c="guests" id="add-guest">Gast toevoegen</button>
+        <button class="sec" data-act="bulk" id="bulk-guest">Lijst plakken</button>
+        <button class="sec" data-act="copy-diet" id="copy-diet">Kopieer allergieën</button>
+      </div>
+    </div>
+    <div id="guest-sum" class="sum"></div>
+    <div class="filters">
+      <label>Zoeken<input id="f-q" type="search" placeholder="Naam, telefoon, relatie"></label>
+      <label>Hoort bij<select id="f-side"><option value="">Iedereen</option><option>Bruid</option><option>Bruidegom</option><option>Beiden</option></select></label>
+      <label>Komt<select id="f-rsvp"><option value="">Alles</option><option>Ja</option><option>Nog onbekend</option><option>Nee</option></select></label>
+      <label>Sorteren op<select id="f-sort"><option value="name">Naam</option><option value="side">Hoort bij</option><option value="relation">Relatie</option><option value="table">Tafel</option></select></label>
+      <label class="chk"><input id="f-diet" type="checkbox">Alleen met allergieën</label>
+    </div>
+    <div id="guest-list"></div>
+  </section>
+
+  <section id="tab-tafels" hidden>
+    <details id="explore" open>
+      <summary><h2>Opstellingen vergelijken</h2></summary>
+      <div class="filters">
+        <label>Aantal personen<input id="x-persons" type="number" min="1" max="600" inputmode="numeric"></label>
+        <label>Personen per tafel<input id="x-per" type="number" min="2" max="40" inputmode="numeric"></label>
+        <label>Stoelen aan hoofdtafel<input id="x-head" type="number" min="0" max="30" inputmode="numeric"></label>
+        <label>Zaal lengte (m)<input id="x-w" type="number" min="4" max="80" step="0.5" inputmode="decimal"></label>
+        <label>Zaal breedte (m)<input id="x-h" type="number" min="4" max="80" step="0.5" inputmode="decimal"></label>
+      </div>
+      <div id="options"></div>
+    </details>
+    <div class="bar"><h2>Tafelindeling</h2>
+      <div class="row">
+        <button data-act="add" data-c="tables" id="add-table">Tafel toevoegen</button>
+        <button class="sec" data-act="autoseat" id="autoseat">Gasten automatisch plaatsen</button>
+        <button class="sec" data-act="unseat-all" id="unseat-all">Stoelen leegmaken</button>
+      </div>
+    </div>
+    <div class="floor">
+      <div>
+        <div class="planbar"><p id="plan-hint"></p><div class="row"><button class="sec sq" data-act="zoom" data-d="-1" id="zoom-out" aria-label="Uitzoomen">−</button><button class="sec sq" data-act="zoom" data-d="1" id="zoom-in" aria-label="Inzoomen">+</button></div></div>
+        <div class="scroll plan" id="plan"></div>
+        <p class="key"><span><i class="s-bruid"></i>Bruid</span><span><i class="s-bruidegom"></i>Bruidegom</span><span><i class="s-beiden"></i>Beiden</span><span><i></i>Vrije stoel</span></p>
+      </div>
+      <aside><div id="panel"></div><div id="unseated"></div></aside>
+    </div>
+  </section>
+
+  <section id="tab-programma" hidden>
+    <div class="bar"><h2>Dagprogramma</h2><div class="row"><button data-act="add" data-c="schedule" id="add-part">Onderdeel toevoegen</button></div></div>
+    <div id="schedule"></div>
+  </section>
+
+  <section id="tab-benodigdheden" hidden>
+    <div class="bar"><h2>Benodigdheden</h2><div class="row"><button data-act="add" data-c="needs" id="add-need">Benodigdheid toevoegen</button></div></div>
+    <div class="filters">
+      <label>Zoeken<input id="n-q" type="search" placeholder="Omschrijving of leverancier"></label>
+      <label>Status<select id="n-status"><option value="">Alles</option><option value="open">Nog niet binnen</option><option>Nog te regelen</option><option>Besteld</option><option>Onderweg</option><option>Binnen</option></select></label>
+    </div>
+    <div id="needs"></div>
+  </section>
+
+  <section id="tab-todo" hidden>
+    <div class="bar"><h2>To-do</h2><div class="row"><button data-act="add" data-c="todos" id="add-todo">Eigen taak toevoegen</button></div></div>
+    <div class="row modes" role="group" aria-label="Welke to-do">
+      <button data-act="mode" data-m="vooraf" id="m-vooraf">Vooraf regelen</button>
+      <button data-act="mode" data-m="dag" id="m-dag">Op de dag zelf</button>
+      <label class="chk"><input id="t-hide" type="checkbox">Verberg wat klaar is</label>
+    </div>
+    <div id="todo"></div>
+  </section>
+</main>
+
+<dialog id="dlg"><form id="form" method="dialog" novalidate></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
