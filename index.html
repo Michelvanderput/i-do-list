@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bruiloftsplanner</title>
-<meta name="claude:search" content="Een Nederlandstalige planner voor een kerstbruiloft, klassiek vormgegeven in bourgondisch rood, crème en donkergroen. Zeven tabbladen: dag- en avondgasten met allergieën, tafelindeling op een plattegrond, dagprogramma met speeches, benodigdheden met leveranciers en status, budget, contacten, en een to-do die zichzelf vult. Ook te vinden als wedding planner, tafelschikking of draaiboek.">
+<meta name="claude:search" content="Een Nederlandstalige planner voor een kerstbruiloft, klassiek vormgegeven in bourgondisch rood, crème en donkergroen. Zes tabbladen: dag- en avondgasten met allergieën, tafelindeling op een plattegrond, dagprogramma met speeches, benodigdheden met leveranciers en status, contacten, en een to-do die zichzelf vult. Ook te vinden als wedding planner, tafelschikking of draaiboek.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -85,12 +85,6 @@
       <label>Status<select id="n-status"><option value="">Alles</option><option value="open">Nog niet binnen</option><option>Nog te regelen</option><option>Besteld</option><option>Onderweg</option><option>Binnen</option></select></label>
     </div>
     <div id="needs"></div>
-  </section>
-
-  <section id="tab-budget" hidden>
-    <div class="bar"><h2>Budget</h2><div class="row"><button data-act="add" data-c="needs" id="add-cost">Kostenpost toevoegen</button></div></div>
-    <div class="filters"><label>Totaal budget (€)<input id="b-total" inputmode="decimal" autocomplete="off" placeholder="15.000"></label></div>
-    <div id="budget"></div>
   </section>
 
   <section id="tab-contacten" hidden>

@@ -137,5 +137,4 @@ td select{min-width:118px}#needs td select{min-width:150px}td.nm small{display:b
 @media(max-width:1080px){.stack td.r{text-align:left}.stack td select{max-width:220px}}
 @media(max-width:600px){h2{font-size:32px}.part time{font-size:24px}.part time button{padding:4px 6px}.tabs a{padding-inline:11px;font-size:16px}}
 .part time,.part time button{font-variant-numeric:lining-nums}
-#tab-budget .filters{grid-template-columns:minmax(0,260px)}
 #subtitle::first-letter{text-transform:uppercase}

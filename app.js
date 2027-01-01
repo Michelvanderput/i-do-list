@@ -12,13 +12,6 @@ const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth(
 const localDay = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
 const fmtDay = (s, o = {day: 'numeric', month: 'short'}) => { const d = localDay(s); return d ? d.toLocaleDateString('nl-NL', o) : ''; };
 
-const money = v => {                   // '1.250,50' -> 1250.5; leeg -> ''; onleesbaar -> null
-  let t = String(v ?? '').replace(/[€\s]/g, '').replace(/,-+$/, ''); if (!t) return '';
-  t = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
-  return /^\d+(\.\d+)?$/.test(t) && +t < 1e8 ? Math.round(t * 100) / 100 : null;
-};
-const euro = n => '€ ' + n.toLocaleString('nl-NL', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
-
 /* ---------- opslag ----------
    In een Claude-artifact: gedeelde database. Los geopend: localStorage van deze browser.
    Elke wijziging is een lijst ops [collectie, id, document|null]; de omgekeerde ops vormen 'ongedaan maken'. */
@@ -108,7 +101,7 @@ function toast(msg, undo) {
 }
 
 /* ---------- schermstatus ---------- */
-const TABS = [['gasten', 'Gasten'], ['tafels', 'Tafels'], ['programma', 'Dagprogramma'], ['benodigdheden', 'Benodigdheden'], ['budget', 'Budget'], ['contacten', 'Contacten'], ['todo', 'To-do']];
+const TABS = [['gasten', 'Gasten'], ['tafels', 'Tafels'], ['programma', 'Dagprogramma'], ['benodigdheden', 'Benodigdheden'], ['contacten', 'Contacten'], ['todo', 'To-do']];
 const ui = {sel: null, pick: null, zoom: 0, todo: 'vooraf'};
 let dlg = null, dragging = false, shown = '', folded = false;
 const tab = () => TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'gasten';
@@ -404,11 +397,10 @@ function todoGroups(m) {
     const gs = list('guests'), c = coming(), dag = dayGuests(), un = seating().un.length, chairs = tables().reduce((s, t) => s + t.seats, 0), info = [];
     const wait = gs.filter(g => !['Ja', 'Nee'].includes(g.rsvp)).length, tel = c.filter(g => !g.phone).length, diet = c.filter(g => g.diet), sig = dietSig();
     if (wait) info.push({label: `Aanwezigheid navragen bij ${pl(wait, 'gast', 'gasten')}`, tab: 'gasten'});
-    const inv = gs.filter(g => !g.invited && !['Ja', 'Nee'].includes(g.rsvp)).length, late = ps.filter(p => !p.start).length, debt = list('needs').reduce((s, n) => s + owed(n), 0);
+    const inv = gs.filter(g => !g.invited && !['Ja', 'Nee'].includes(g.rsvp)).length, late = ps.filter(p => !p.start).length;
     if (inv) info.unshift({label: `Uitnodiging versturen aan ${pl(inv, 'gast', 'gasten')}`, tab: 'gasten'});
     if (late) info.push({label: `Tijd kiezen voor ${pl(late, 'programmaonderdeel', 'programmaonderdelen')}`, tab: 'programma'});
     for (const g of gs) if (g.rsvp === 'Nee' && g.speech) info.push({label: `${g.name} komt niet, maar staat wel met een speech in het programma`, tab: 'programma'});
-    if (debt) info.push({label: `Nog ${euro(debt)} te betalen`, tab: 'budget'});
     if (tel) info.push({label: `Telefoonnummer aanvullen bij ${pl(tel, 'gast', 'gasten')}`, tab: 'gasten'});
     if (dag.length && chairs < dag.length) info.push({label: chairs ? `Nog ${pl(dag.length - chairs, 'stoel', 'stoelen')} tekort in de tafelindeling` : 'Een tafelopstelling kiezen', tab: 'tafels'});
     if (un && chairs) info.push({label: `${pl(un, 'daggast', 'daggasten')} een plek aan tafel geven`, tab: 'tafels'});
@@ -421,20 +413,6 @@ function todoGroups(m) {
     ...(pre ? [] : [{key: 'h-' + p.id, label: `${p.title} is geweest`, sub: [p.who, p.place].filter(Boolean).join(', '), done: !!p.happened, op: v => patch('schedule', p.id, {happened: v}), c: 'schedule', id: p.id}])]});
   return groups.filter(g => g.items.length);
 }
-/* ---------- budget: de bedragen staan bij de benodigdheden ---------- */
-const owed = n => Math.max(0, num(n.cost, 0, 0) - num(n.paid, 0, 0));
-function renderBudget() {
-  const s = settings(), all = list('needs'), sum = (a, f) => a.reduce((t, n) => t + f(n), 0), cost = n => num(n.cost, 0, 0), paid = n => num(n.paid, 0, 0);
-  if (document.activeElement !== $('b-total')) $('b-total').value = s.budget ? s.budget.toLocaleString('nl-NL') : '';
-  const has = all.filter(n => cost(n) || paid(n)), total = sum(all, cost), p = sum(all, paid), room = num(s.budget, 0, 0) - total, none = all.length - has.length;
-  if (!has.length) return put('budget', empty('Nog geen bedragen', 'Vul bij een benodigdheid in wat die kost en wat al betaald is, of voeg hier een losse post toe, zoals de zaalhuur.', '<button data-act="add" data-c="needs" id="e-c">Eerste kostenpost</button>'));
-  const ps = parts(), ids = new Set(ps.map(x => x.id)), groups = [{title: 'Algemeen', ns: has.filter(n => !ids.has(n.partId))}, ...ps.map(x => ({title: x.title, ns: has.filter(n => n.partId === x.id)}))].filter(g => g.ns.length);
-  const big = [[euro(total), 'verwachte kosten'], [euro(p), 'betaald'], [euro(sum(all, owed)), 'nog te betalen'], ...(s.budget ? [[euro(Math.abs(room)), room < 0 ? 'boven budget' : 'nog vrij', room < 0]] : [])];
-  put('budget', `<div class="sum">${big.map(([n, l, bad]) => `<span class="${bad ? 'bad' : ''}"><b>${n}</b>${l}</span>`).join('')}</div>${s.budget ? meter(Math.min(total, s.budget), s.budget) : ''}
-    ${none ? `<p class="lead">Bij ${pl(none, 'benodigdheid', 'benodigdheden')} staat nog geen bedrag. <button class="link" data-act="go" data-tab="benodigdheden">Bekijk benodigdheden</button></p>` : ''}` +
-    groups.map(g => `<section class="grp"><div class="bar"><h3>${esc(g.title)}</h3><p>${euro(sum(g.ns, cost))}</p></div><table class="stack"><thead><tr><th style="width:36%">Post<th style="width:25%">Leverancier<th class="r">Kosten<th class="r">Betaald<th class="r">Nog te betalen</tr></thead><tbody>${g.ns.sort((a, b) => cost(b) - cost(a)).map(n => `<tr><td class="nm"><button class="link" id="bu-${esc(n.id)}" data-act="edit" data-c="needs" data-id="${esc(n.id)}">${esc(n.name)}</button></td><td data-l="Leverancier">${esc(n.supplier)}</td><td class="r" data-l="Kosten">${euro(cost(n))}</td><td class="r" data-l="Betaald">${euro(paid(n))}</td><td class="r" data-l="Te betalen">${owed(n) ? `<b>${euro(owed(n))}</b>` : 'Voldaan'}</td></tr>`).join('')}</tbody></table></section>`).join(''));
-}
-
 /* ---------- contacten ---------- */
 function renderContacts() {
   const cs = list('contacts').sort((a, b) => mins(a.arrive) - mins(b.arrive) || cmp(a.role, b.role));
@@ -468,7 +446,7 @@ function render() {
   if (cur !== shown) { shown = cur; const a = $('a-' + cur), n = $('tabs'); n.scrollLeft = a.offsetLeft - n.offsetLeft - (n.clientWidth - a.offsetWidth) / 2; }
   for (const [k] of TABS) $('tab-' + k).hidden = !ready || k !== cur;
   if (!ready) return;
-  ({gasten: renderGuests, tafels: () => { if (!folded) { folded = true; $('explore').open = !list('tables').length; } renderOptions(); renderPlan(); }, programma: renderSchedule, benodigdheden: renderNeeds, budget: renderBudget, contacten: renderContacts, todo: renderTodo})[cur]();
+  ({gasten: renderGuests, tafels: () => { if (!folded) { folded = true; $('explore').open = !list('tables').length; } renderOptions(); renderPlan(); }, programma: renderSchedule, benodigdheden: renderNeeds, contacten: renderContacts, todo: renderTodo})[cur]();
 }
 
 /* ---------- formulieren ---------- */
@@ -487,7 +465,7 @@ const FORMS = {
     ['place', 'Waar', 'text', {full: 1}], ['notes', 'Notities', 'textarea', {full: 1}], ['prepared', 'Alles is voorbereid', 'checkbox', {full: 1}]]},
   needs: {add: 'Benodigdheid toevoegen', edit: 'Benodigdheid bewerken', more: 1, what: 'Benodigdheid', fields: () => [
     ['name', 'Wat is er nodig?', 'text', {req: 1, full: 1}], ['partId', 'Voor welk onderdeel', 'select', {o: partOpts(), full: 1}], ['qty', 'Aantal', 'text'], ['due', 'Nodig op', 'date'],
-    ['supplier', 'Leverancier', 'text', {dl: [...new Set(list('needs').map(n => n.supplier).filter(Boolean))]}], ['url', 'Link', 'url', {ph: 'www.leverancier.nl'}], ['status', 'Status', 'select', {o: opt(STATUS)}], ['update', 'Statusupdate', 'text', {ph: 'Wordt dinsdag bezorgd'}], ['cost', 'Kosten (€)', 'money', {ph: '1.250,00'}], ['paid', 'Al betaald (€)', 'money']]},
+    ['supplier', 'Leverancier', 'text', {dl: [...new Set(list('needs').map(n => n.supplier).filter(Boolean))]}], ['url', 'Link', 'url', {ph: 'www.leverancier.nl'}], ['status', 'Status', 'select', {o: opt(STATUS)}], ['update', 'Statusupdate', 'text', {ph: 'Wordt dinsdag bezorgd'}]]},
   contacts: {add: 'Contact toevoegen', edit: 'Contact bewerken', more: 1, what: 'Contact', fields: () => [['name', 'Naam', 'text', {req: 1, full: 1}], ['role', 'Rol', 'text', {ph: 'Ceremoniemeester, fotograaf, DJ'}], ['phone', 'Telefoonnummer', 'tel'], ['arrive', 'Aanwezig vanaf', 'time'], ['notes', 'Notities', 'textarea', {full: 1}]]},
   todos: {add: 'Eigen taak toevoegen', edit: 'Taak bewerken', more: 1, what: 'Taak', fields: () => [
     ['title', 'Wat moet er gebeuren?', 'text', {req: 1, full: 1}], ['when', 'Wanneer', 'select', {o: [['vooraf', 'Vooraf regelen'], ['dag', 'Op de dag zelf']]}], ['partId', 'Bij onderdeel', 'select', {o: partOpts()}], ['who', 'Wie', 'text'], ['due', 'Vóór', 'date']]},
@@ -499,10 +477,10 @@ function openForm(c, id, preset = {}) {
   const F = FORMS[c], doc = {...(id ? data[c][id] : {}), ...preset}, isEdit = !!id;
   dlg = {c, id, preset};
   $('form').innerHTML = `<h2>${isEdit ? F.edit : F.add}</h2>${F.intro ? `<p style="margin-bottom:14px">${F.intro}</p>` : ''}<div class="fields">${F.fields().map(([k, l, t, o = {}]) => {
-    const v = t === 'money' && typeof doc[k] === 'number' ? String(doc[k]).replace('.', ',') : doc[k] ?? '', a = `id="q-${k}" name="${k}"`, cl = o.full ? 'full' : '';
+    const v = doc[k] ?? '', a = `id="q-${k}" name="${k}"`, cl = o.full ? 'full' : '';
     if (t === 'checkbox') return `<label class="chk ${cl}"><input type="checkbox" ${a}${v ? ' checked' : ''}>${l}</label>`;
     return `<label class="${cl}">${l}${t === 'select' ? `<select ${a}>${o.o.map(([x, y]) => `<option value="${esc(x)}"${String(v) === x ? ' selected' : ''}>${esc(y)}</option>`).join('')}</select>` : t === 'textarea' ? `<textarea ${a} rows="${o.rows || 3}" placeholder="${esc(o.ph)}">${esc(v)}</textarea>` :
-      `<input type="${t === 'url' || t === 'money' ? 'text' : t}" ${t === 'url' ? 'inputmode="url"' : t === 'money' ? 'inputmode="decimal"' : ''} ${a} value="${esc(v)}" autocomplete="off" placeholder="${esc(o.ph)}"${o.min ? ` min="${o.min}" max="${o.max}"` : ''}${o.dl ? ` list="dl-${k}"` : ''}>${o.dl ? `<datalist id="dl-${k}">${o.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`}</label>`;
+      `<input type="${t === 'url' ? 'text' : t}" ${t === 'url' ? 'inputmode="url"' : ''} ${a} value="${esc(v)}" autocomplete="off" placeholder="${esc(o.ph)}"${o.min ? ` min="${o.min}" max="${o.max}"` : ''}${o.dl ? ` list="dl-${k}"` : ''}>${o.dl ? `<datalist id="dl-${k}">${o.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`}</label>`;
   }).join('')}</div><p id="err" role="alert"></p><div class="acts"><button type="submit" value="save">Opslaan</button>${F.more && !isEdit ? '<button type="submit" class="sec" value="more">Opslaan en volgende</button>' : ''}<button type="button" class="sec" data-act="close">Annuleren</button>${isEdit && c !== 'settings' ? '<button type="button" class="sec del" data-act="delete">Verwijderen</button>' : ''}</div>`;
   if (!$('dlg').open) $('dlg').showModal();
   $('form').querySelector('input,textarea,select')?.focus();
@@ -514,7 +492,6 @@ $('form').addEventListener('submit', e => {
   const {c, id, preset} = dlg, F = FORMS[c], v = formVals(), miss = F.fields().find(f => f[3]?.req && !v[f[0]]);
   if (miss) { $('err').textContent = `Vul in: ${miss[1].replace(/\?$/, '').toLowerCase()}.`; return $('q-' + miss[0]).focus(); }
   if (c === 'bulk') return importLines(v.text, v.kind);
-  for (const [k, l, t] of F.fields()) if (t === 'money') { const raw = v[k]; v[k] = money(raw); if (v[k] === null) { $('err').textContent = `${l.replace(' (€)', '')}: vul een bedrag in, bijvoorbeeld 1.250,00.`; return $('q-' + k).focus(); } }
   if (c === 'needs' && v.url && !link(v.url)) { $('err').textContent = 'Deze link klopt niet. Gebruik bijvoorbeeld www.leverancier.nl.'; return $('q-url').focus(); }
   const old = id && data[c][id];
   if (c === 'tables') { v.seats = Math.round(num(v.seats, 8, 1, 400)); if (!old) Object.assign(v, freeSpot(v.shape, v.seats), {rot: 0}); }
@@ -629,7 +606,6 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
   if (d.kind) commit([patch('guests', d.kind, {kind: t.value})], t.value === 'Avondgast' && data.guests[d.kind].tableId ? `${data.guests[d.kind].name} is nu avondgast en heeft geen stoel meer.` : '');
-  else if (t.id === 'b-total') { const v = money(t.value); if (v === null) toast('Vul een bedrag in, bijvoorbeeld 15.000.'); else commit([patch('settings', 'main', {budget: v})]); }
   else if (d.rsvp) commit([patch('guests', d.rsvp, {rsvp: t.value})]);
   else if (d.status) commit([setStatus(d.status, t.value)]);
   else if (d.prep) commit([patch('schedule', d.prep, {prepared: t.checked})]);

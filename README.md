@@ -1,10 +1,10 @@
 # I do list
 
-Planner voor een kerstbruiloft: dag- en avondgasten, tafelindeling, dagprogramma, benodigdheden, budget, contacten en een to-do die zichzelf vult.
+Planner voor een kerstbruiloft: dag- en avondgasten, tafelindeling, dagprogramma, benodigdheden, contacten en een to-do die zichzelf vult.
 
 Geen installatie of build nodig: open `index.html` in een browser.
 
-- `index.html`: de zeven tabbladen
+- `index.html`: de zes tabbladen
 - `style.css`: bourgondi, crème en donkergroen
 - `app.js`: opslag, tafelvormen, overzichten en formulieren
 
