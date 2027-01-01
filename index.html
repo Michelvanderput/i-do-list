@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bruiloftsplanner</title>
-<meta name="claude:search" content="Een Nederlandstalige planner voor een kerstbruiloft, in bourgondisch rood, crème en donkergroen. Vijf tabbladen: gastenlijst met allergieën, tafelindeling op een plattegrond, dagprogramma, benodigdheden met leveranciers en status, en een to-do die zichzelf vult. Ook te vinden als wedding planner, tafelschikking of draaiboek.">
+<meta name="claude:search" content="Een Nederlandstalige planner voor een kerstbruiloft, klassiek vormgegeven in bourgondisch rood, crème en donkergroen. Zeven tabbladen: dag- en avondgasten met allergieën, tafelindeling op een plattegrond, dagprogramma met speeches, benodigdheden met leveranciers en status, budget, contacten, en een to-do die zichzelf vult. Ook te vinden als wedding planner, tafelschikking of draaiboek.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gloock&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <svg id="garland" viewBox="0 0 1400 130" preserveAspectRatio="xMidYMin slice" aria-hidden="true"></svg>
   <div class="wrap head">
     <div><h1 id="title">Onze kerstbruiloft</h1><p id="subtitle"></p></div>
     <div class="row">
@@ -35,6 +34,7 @@
     <div id="guest-sum" class="sum"></div>
     <div class="filters">
       <label>Zoeken<input id="f-q" type="search" placeholder="Naam, telefoon, relatie"></label>
+      <label>Dag of avond<select id="f-kind"><option value="">Iedereen</option><option value="Daggast">Daggasten</option><option value="Avondgast">Avondgasten</option></select></label>
       <label>Hoort bij<select id="f-side"><option value="">Iedereen</option><option>Bruid</option><option>Bruidegom</option><option>Beiden</option></select></label>
       <label>Komt<select id="f-rsvp"><option value="">Alles</option><option>Ja</option><option>Nog onbekend</option><option>Nee</option></select></label>
       <label>Sorteren op<select id="f-sort"><option value="name">Naam</option><option value="side">Hoort bij</option><option value="relation">Relatie</option><option value="table">Tafel</option></select></label>
@@ -44,10 +44,11 @@
   </section>
 
   <section id="tab-tafels" hidden>
+    <p class="lead">Aan tafel zitten alleen de daggasten. Avondgasten vind je terug in de gastenlijst.</p>
     <details id="explore" open>
       <summary><h2>Opstellingen vergelijken</h2></summary>
       <div class="filters">
-        <label>Aantal personen<input id="x-persons" type="number" min="1" max="600" inputmode="numeric"></label>
+        <label>Aantal daggasten<input id="x-persons" type="number" min="1" max="600" inputmode="numeric"></label>
         <label>Personen per tafel<input id="x-per" type="number" min="2" max="40" inputmode="numeric"></label>
         <label>Stoelen aan hoofdtafel<input id="x-head" type="number" min="0" max="30" inputmode="numeric"></label>
         <label>Zaal lengte (m)<input id="x-w" type="number" min="4" max="80" step="0.5" inputmode="decimal"></label>
@@ -86,8 +87,19 @@
     <div id="needs"></div>
   </section>
 
+  <section id="tab-budget" hidden>
+    <div class="bar"><h2>Budget</h2><div class="row"><button data-act="add" data-c="needs" id="add-cost">Kostenpost toevoegen</button></div></div>
+    <div class="filters"><label>Totaal budget (€)<input id="b-total" inputmode="decimal" autocomplete="off" placeholder="15.000"></label></div>
+    <div id="budget"></div>
+  </section>
+
+  <section id="tab-contacten" hidden>
+    <div class="bar"><h2>Contacten voor de dag</h2><div class="row"><button data-act="add" data-c="contacts" id="add-contact">Contact toevoegen</button></div></div>
+    <div id="contacts"></div>
+  </section>
+
   <section id="tab-todo" hidden>
-    <div class="bar"><h2>To-do</h2><div class="row"><button data-act="add" data-c="todos" id="add-todo">Eigen taak toevoegen</button></div></div>
+    <div class="bar"><h2>To-do</h2><div class="row"><button data-act="add" data-c="todos" id="add-todo">Eigen taak toevoegen</button><button class="sec" data-act="tips" id="add-tips">Veelvergeten taken toevoegen</button></div></div>
     <div class="row modes" role="group" aria-label="Welke to-do">
       <button data-act="mode" data-m="vooraf" id="m-vooraf">Vooraf regelen</button>
       <button data-act="mode" data-m="dag" id="m-dag">Op de dag zelf</button>

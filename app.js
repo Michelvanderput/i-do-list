@@ -12,10 +12,17 @@ const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth(
 const localDay = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
 const fmtDay = (s, o = {day: 'numeric', month: 'short'}) => { const d = localDay(s); return d ? d.toLocaleDateString('nl-NL', o) : ''; };
 
+const money = v => {                   // '1.250,50' -> 1250.5; leeg -> ''; onleesbaar -> null
+  let t = String(v ?? '').replace(/[€\s]/g, '').replace(/,-+$/, ''); if (!t) return '';
+  t = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
+  return /^\d+(\.\d+)?$/.test(t) && +t < 1e8 ? Math.round(t * 100) / 100 : null;
+};
+const euro = n => '€ ' + n.toLocaleString('nl-NL', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
+
 /* ---------- opslag ----------
    In een Claude-artifact: gedeelde database. Los geopend: localStorage van deze browser.
    Elke wijziging is een lijst ops [collectie, id, document|null]; de omgekeerde ops vormen 'ongedaan maken'. */
-const COLLS = ['guests', 'tables', 'schedule', 'needs', 'todos', 'settings'];
+const COLLS = ['guests', 'tables', 'schedule', 'needs', 'todos', 'contacts', 'settings'];
 const LS = 'i-do-list';
 const base = Object.fromEntries(COLLS.map(c => [c, {}]));
 const pending = new Map();            // 'coll/id' -> nog niet bevestigde waarde
@@ -101,7 +108,7 @@ function toast(msg, undo) {
 }
 
 /* ---------- schermstatus ---------- */
-const TABS = [['gasten', 'Gasten'], ['tafels', 'Tafels'], ['programma', 'Dagprogramma'], ['benodigdheden', 'Benodigdheden'], ['todo', 'To-do']];
+const TABS = [['gasten', 'Gasten'], ['tafels', 'Tafels'], ['programma', 'Dagprogramma'], ['benodigdheden', 'Benodigdheden'], ['budget', 'Budget'], ['contacten', 'Contacten'], ['todo', 'To-do']];
 const ui = {sel: null, pick: null, zoom: 0, todo: 'vooraf'};
 let dlg = null, dragging = false, shown = '', folded = false;
 const tab = () => TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'gasten';
@@ -123,11 +130,13 @@ const mins = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); if (!m) return 1e5
 const parts = () => list('schedule').sort((a, b) => mins(a.start) - mins(b.start) || cmp(a.title, b.title));
 const tables = () => list('tables').map(t => ({...t, seats: Math.round(num(t.seats, 8, 1, 400)), x: num(t.x, 300), y: num(t.y, 300), rot: num(t.rot, 0)})).sort((a, b) => cmp(a.name, b.name));
 const coming = () => list('guests').filter(g => g.rsvp !== 'Nee');
+const kindOf = g => g.kind === 'Avondgast' ? 'Avondgast' : 'Daggast';
+const dayGuests = () => coming().filter(g => kindOf(g) === 'Daggast'); // alleen zij krijgen een stoel
 const sideCls = s => ({Bruid: 'bruid', Bruidegom: 'bruidegom', Beiden: 'beiden'}[s] || 'x');
 function seating() {                  // tafel-id -> [gast per stoel], plus wie nog geen plek heeft
   const map = {}, un = [], at = {};
   for (const t of tables()) { map[t.id] = Array(t.seats).fill(null); at[t.id] = t; }
-  for (const g of coming().sort((a, b) => cmp(a.name, b.name))) {
+  for (const g of dayGuests().sort((a, b) => cmp(a.name, b.name))) {
     const s = map[g.tableId];
     if (s && g.seat >= 0 && g.seat < s.length && !s[g.seat]) { s[g.seat] = g; g.table = at[g.tableId].name; } else un.push(g);
   }
@@ -192,7 +201,7 @@ const OPTIONS = [
   {k: 'u', name: 'U-vorm', shape: 'u', hint: 'Eén geheel, met ruimte voor speeches in het midden.'},
 ];
 const plan = () => { const s = settings(); return {
-  persons: Math.round(num(s.persons, coming().length || 60, 1, 600)), per: Math.round(num(s.per, 8, 2, 40)),
+  persons: Math.round(num(s.persons, dayGuests().length || 60, 1, 600)), per: Math.round(num(s.per, 8, 2, 40)),
   head: Math.round(num(s.head, 0, 0, 30)), W: num(s.roomW, 20, 4, 80) * 100, H: num(s.roomH, 12, 4, 80) * 100}; };
 function arrange(o, p) {
   const out = [], head = Math.min(p.head, p.persons), rest = p.persons - head;
@@ -233,7 +242,7 @@ function renderOptions() {
     return `<div class="opt"><svg viewBox="${extent(a.tables, p).join(' ')}" role="img" aria-label="Voorbeeld ${o.name}">${roomSvg(p)}${svg}</svg><h3>${o.name}</h3>
       <p><b>${pl(n, 'tafel', 'tafels')}</b>, ${a.free ? pl(a.free, 'stoel', 'stoelen') + ' over' : 'precies genoeg stoelen'}<br><span class="${a.fits ? 'ok' : 'bad'}">${a.fits ? 'Past in de zaal' : 'Te krap voor deze zaal'}</span></p><p>${o.hint}</p>
       <button class="sec" id="use-${o.k}" data-act="use" data-k="${o.k}">Gebruik deze</button></div>`;
-  }).join('') + '<p class="note">Op schaal getekend met ongeveer 60 cm per stoel. Vraag de locatie om de echte tafelmaten. Bij lange tafels en de U-vorm telt ‘personen per tafel’ niet mee.</p>');
+  }).join('') + `<p class="note">${settings().persons && dayGuests().length && settings().persons !== dayGuests().length ? `Je rekent nu met ${p.persons} personen, op de gastenlijst staan ${pl(dayGuests().length, 'daggast', 'daggasten')}. Maak het veld leeg om de lijst te volgen. ` : ''}Op schaal getekend met ongeveer 60 cm per stoel. Vraag de locatie om de echte tafelmaten. Bij lange tafels en de U-vorm telt ‘personen per tafel’ niet mee.</p>`);
 }
 
 /* ---------- plattegrond ---------- */
@@ -241,10 +250,10 @@ const initials = n => { const w = String(n || '?').trim().split(/\s+/); return (
 function renderPlan() {
   const p = plan(), ts = tables(), {map, un} = seating(), ex = extent(ts, p);
   if (!data.tables[ui.sel]) ui.sel = null;
-  if (ui.pick && !coming().some(g => g.id === ui.pick)) ui.pick = null;
+  if (ui.pick && !dayGuests().some(g => g.id === ui.pick)) ui.pick = null;
   const total = ts.reduce((s, t) => s + t.seats, 0), scale = Math.max(.4, Math.min(1.1, ($('plan').clientWidth - 4) / ex[2])) * 1.25 ** ui.zoom;
   const picked = ui.pick && data.guests[ui.pick];
-  $('plan-hint').textContent = picked ? `Kies een stoel voor ${picked.name}.` : ts.length ? `${pl(total, 'stoel', 'stoelen')}, ${coming().length - un.length} bezet. Sleep tafels om ze te verplaatsen.` : 'Kies hierboven een opstelling of voeg een tafel toe.';
+  $('plan-hint').textContent = picked ? `Kies een stoel voor ${picked.name}.` : ts.length ? `${pl(total, 'stoel', 'stoelen')}, ${dayGuests().length - un.length} bezet. Sleep tafels om ze te verplaatsen.` : 'Kies hierboven een opstelling of voeg een tafel toe.';
   const svg = ts.map(t => {
     const g = geom(t.shape, t.seats);
     return `<g class="t${ui.sel === t.id ? ' on' : ''}" id="t-${esc(t.id)}" data-t="${esc(t.id)}" transform="translate(${t.x} ${t.y})" tabindex="0" role="button" aria-label="${esc(t.name)}, ${map[t.id].filter(Boolean).length} van ${t.seats} bezet"><g transform="rotate(${t.rot})">${g.body}</g>` +
@@ -257,7 +266,7 @@ function renderPlan() {
   put('panel', !t ? '<h3>Geen tafel gekozen</h3><p>Tik op een tafel om gasten op een stoel te zetten, de tafel te draaien of aan te passen.</p>' :
     `<h3>${esc(t.name)}</h3><div class="row"><button class="sec" id="p-edit" data-act="edit" data-c="tables" data-id="${esc(t.id)}">Bewerken</button><button class="sec" id="p-rot" data-act="rotate">Draai 15°</button><button class="sec" id="p-dup" data-act="dup">Kopie</button></div>
     <ol class="seats">${map[t.id].map((q, i) => `<li><span>${i + 1}</span><select id="seat-${i}" data-seat="${i}" aria-label="Stoel ${i + 1}"><option value="">Vrij</option>${q ? `<option value="${esc(q.id)}" selected>${esc(q.name)}</option>` : ''}${un.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>${q?.diet ? `<small class="diet">${esc(q.diet)}</small>` : ''}</li>`).join('')}</ol>`);
-  put('unseated', `<h3>${un.length ? `Nog ${un.length} zonder plek` : coming().length ? 'Iedereen heeft een plek' : 'Nog geen gasten'}</h3>${picked ? `<div class="row"><button class="sec" id="pick-off" data-act="unpick">${picked.tableId ? 'Van stoel halen' : 'Selectie opheffen'}</button></div>` : un.length ? '<p class="note" style="margin:0 0 10px">Tik op een naam en daarna op een stoel.</p>' : ''}<div class="chips">${un.map(g => `<button id="g-${esc(g.id)}" data-act="pick" data-id="${esc(g.id)}" class="${g.id === ui.pick ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`);
+  put('unseated', `<h3>${un.length ? `Nog ${un.length} zonder plek` : dayGuests().length ? 'Alle daggasten hebben een plek' : 'Nog geen daggasten'}</h3>${picked ? `<div class="row"><button class="sec" id="pick-off" data-act="unpick">${picked.tableId ? 'Van stoel halen' : 'Selectie opheffen'}</button></div>` : un.length ? '<p class="note" style="margin:0 0 10px">Tik op een naam en daarna op een stoel.</p>' : ''}<div class="chips">${un.map(g => `<button id="g-${esc(g.id)}" data-act="pick" data-id="${esc(g.id)}" class="${g.id === ui.pick ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`);
 }
 function seatTap(tid, i) {
   const {map} = seating(), q = map[tid][i], g = ui.pick && data.guests[ui.pick];
@@ -312,16 +321,39 @@ const empty = (h, p, b) => `<div class="empty"><h3>${h}</h3><p>${p}</p><div clas
 function renderGuests() {
   const all = list('guests'), yes = all.filter(g => g.rsvp === 'Ja').length, no = all.filter(g => g.rsvp === 'Nee').length;
   const named = Object.fromEntries(Object.values(seating().map).flat().filter(Boolean).map(g => [g.id, g.table]));
-  put('guest-sum', all.length ? [[all.length, 'genodigd'], [yes, 'komt'], [all.length - yes - no, 'nog onbekend'], [no, 'komt niet'], [all.filter(g => g.diet && g.rsvp !== 'Nee').length, 'met allergie']].map(([n, l]) => `<span><b>${n}</b>${l}</span>`).join('') : '');
+  put('guest-sum', all.length ? [[all.filter(g => kindOf(g) === 'Daggast').length, 'daggasten'], [all.filter(g => kindOf(g) === 'Avondgast').length, 'avondgasten'], [yes, 'komt'], [all.length - yes - no, 'nog onbekend'], [no, 'komt niet'], [all.filter(g => g.diet && g.rsvp !== 'Nee').length, 'met allergie'], [all.filter(g => g.child && g.rsvp !== 'Nee').length, 'kinderen']].filter(([n, l]) => n || l !== 'kinderen').map(([n, l]) => `<span><b>${n}</b>${l}</span>`).join('') : '');
+  document.querySelector('#tab-gasten .filters').hidden = !all.length;
   if (!all.length) return put('guest-list', empty('Wie komen er vieren?', 'Voeg de eerste gast toe, of plak in één keer een lijst uit Excel of je notities.', '<button data-act="add" data-c="guests" id="e-g">Eerste gast toevoegen</button><button data-act="bulk" id="e-b">Lijst plakken</button>'));
-  const q = $('f-q').value.trim().toLowerCase(), side = $('f-side').value, rs = $('f-rsvp').value, so = $('f-sort').value;
-  const rows = all.map(g => ({...g, table: named[g.id] || ''})).filter(g => (!q || [g.name, g.phone, g.relation, g.diet, g.table].join(' ').toLowerCase().includes(q)) && (!side || g.side === side) && (!rs || (g.rsvp || 'Nog onbekend') === rs) && (!$('f-diet').checked || g.diet))
+  const q = $('f-q').value.trim().toLowerCase(), side = $('f-side').value, kd = $('f-kind').value, rs = $('f-rsvp').value, so = $('f-sort').value;
+  const rows = all.map(g => ({...g, table: named[g.id] || ''})).filter(g => (!q || [g.name, g.phone, g.relation, g.diet, g.table].join(' ').toLowerCase().includes(q)) && (!side || g.side === side) && (!kd || kindOf(g) === kd) && (!rs || (g.rsvp || 'Nog onbekend') === rs) && (!$('f-diet').checked || g.diet))
     .sort((a, b) => (!a[so] - !b[so]) || cmp(a[so], b[so]) || cmp(a.name, b.name));
-  put('guest-list', rows.length ? `<table class="stack"><thead><tr><th>Naam<th>Telefoon<th>Man of vrouw<th>Hoort bij<th>Relatie<th>Allergieën<th>Komt<th>Tafel</tr></thead><tbody>${rows.map(g => `<tr>
-    <td class="nm"><button class="link" id="ge-${esc(g.id)}" data-act="edit" data-c="guests" data-id="${esc(g.id)}">${esc(g.name)}</button></td>
-    <td data-l="Telefoon">${g.phone ? `<a href="tel:${esc(String(g.phone).replace(/[^\d+]/g, ''))}">${esc(g.phone)}</a>` : ''}</td><td data-l="Man of vrouw">${esc(g.gender)}</td>
+  put('guest-list', rows.length ? `<table class="stack"><thead><tr><th>Naam<th>Dag of avond<th>Telefoon<th>Man of vrouw<th>Hoort bij<th>Relatie<th>Allergieën<th>Komt<th>Tafel</tr></thead><tbody>${rows.map(g => `<tr>
+    <td class="nm"><button class="link" id="ge-${esc(g.id)}" data-act="edit" data-c="guests" data-id="${esc(g.id)}">${esc(g.name)}</button>${g.child || g.speech ? `<small>${[g.child && 'Kind', g.speech && speechLabel(g.id)].filter(Boolean).join(', ')}</small>` : ''}</td>
+    <td data-l="Dag of avond"><select id="kd-${esc(g.id)}" data-kind="${esc(g.id)}" aria-label="${esc(g.name)}: dag- of avondgast">${['Daggast', 'Avondgast'].map(o => `<option${o === kindOf(g) ? ' selected' : ''}>${o}</option>`).join('')}</select></td><td data-l="Telefoon">${g.phone ? `<a href="tel:${esc(String(g.phone).replace(/[^\d+]/g, ''))}">${esc(g.phone)}</a>` : ''}</td><td data-l="Man of vrouw">${esc(g.gender)}</td>
     <td data-l="Hoort bij">${g.side ? `<span><span class="pill ${sideCls(g.side)}">${esc(g.side)}</span></span>` : ''}</td><td data-l="Relatie">${esc(g.relation)}</td><td data-l="Allergieën" class="diet">${esc(g.diet)}</td>
-    <td data-l="Komt"><select id="rs-${esc(g.id)}" data-rsvp="${esc(g.id)}" aria-label="Komt ${esc(g.name)}?" style="min-width:140px">${['Nog onbekend', 'Ja', 'Nee'].map(o => `<option${o === (g.rsvp || 'Nog onbekend') ? ' selected' : ''}>${o}</option>`).join('')}</select></td><td data-l="Tafel">${esc(g.table)}</td></tr>`).join('')}</tbody></table>` : '<p>Geen gasten gevonden met deze filters.</p>');
+    <td data-l="Komt"><select id="rs-${esc(g.id)}" data-rsvp="${esc(g.id)}" aria-label="Komt ${esc(g.name)}?" >${['Nog onbekend', 'Ja', 'Nee'].map(o => `<option${o === (g.rsvp || 'Nog onbekend') ? ' selected' : ''}>${o}</option>`).join('')}</select></td><td data-l="Tafel">${esc(g.table)}</td></tr>`).join('')}</tbody></table>` : '<p>Geen gasten gevonden met deze filters.</p>');
+}
+
+/* ---------- speeches: gast en programma-onderdeel horen bij elkaar via guestId ---------- */
+const speechOf = gid => list('schedule').find(p => p.guestId === gid);
+const speechLabel = gid => { const p = speechOf(gid); return p?.start ? `Speech om ${esc(p.start)}` : 'Wil speechen'; };
+function speechOps(gid, g) {           // g = nieuwe gast, of null bij verwijderen
+  const p = speechOf(gid), old = data.guests[gid]?.name;
+  if (!g?.speech) return p ? [['schedule', p.id, null]] : [];
+  if (p) return p.who === g.name ? [] : [patch('schedule', p.id, {who: g.name, title: p.title === `Speech van ${old}` ? `Speech van ${g.name}` : p.title})];
+  const same = list('schedule').find(x => x.type === 'Speech' && !x.guestId && x.who && !cmp(x.who, g.name));
+  return [same ? patch('schedule', same.id, {guestId: gid}) : ['schedule', uid(), {title: `Speech van ${g.name}`, type: 'Speech', who: g.name, guestId: gid, start: '', end: '', prepared: false}]];
+}
+function linkPart(part, old) {         // programma bewerkt: houdt het vinkje 'wil speechen' bij de juiste gast
+  const g0 = old?.guestId && data.guests[old.guestId];
+  if (g0 && part?.type === 'Speech' && !cmp(part.who, g0.name)) return [];
+  const ops = g0 ? [patch('guests', old.guestId, {speech: false})] : [];
+  if (part) {
+    const g = part.type === 'Speech' && part.who && list('guests').find(g => !cmp(g.name, part.who) && !speechOf(g.id));
+    part.guestId = g ? g.id : null;
+    if (g) ops.push(patch('guests', g.id, {speech: true}));
+  }
+  return ops;
 }
 
 /* ---------- programma ---------- */
@@ -330,9 +362,9 @@ const meter = (a, b) => `<div class="meter"><i style="width:${b ? 100 * a / b : 
 function renderSchedule() {
   const ps = parts(), done = ps.filter(p => p.prepared).length;
   if (!ps.length) return put('schedule', empty('Van de eerste krul tot het laatste lied', 'Bouw het programma zelf op, of begin met een voorbeeld voor een kerstbruiloft en pas tijden, sprekers en benodigdheden daarna aan.', '<button data-act="add" data-c="schedule" id="e-s">Eerste onderdeel toevoegen</button><button data-act="template" id="e-t">Begin met voorbeeld</button>'));
-  put('schedule', `<p><b>${done} van ${ps.length}</b> onderdelen voorbereid</p>${meter(done, ps.length)}` + ps.map(p => {
+  put('schedule', `<p><b>${done} van ${ps.length}</b> onderdelen voorbereid</p>${meter(done, ps.length)}${ps.some(p => !p.start) ? `<p class="lead">Onderaan ${ps.filter(p => !p.start).length === 1 ? 'staat 1 onderdeel' : `staan ${ps.filter(p => !p.start).length} onderdelen`} zonder tijd. Kies een tijd, dan schuift het naar de juiste plek.</p>` : ''}` + ps.map(p => {
     const ns = needsOf(p.id), id = esc(p.id);
-    return `<article class="part ${p.type === 'Speech' ? 'Speech' : ''}"><time>${esc(p.start || '–')}${p.end ? `<small>tot ${esc(p.end)}</small>` : ''}</time>
+    return `<article class="part ${p.type === 'Speech' ? 'Speech' : ''}"><time>${p.start ? esc(p.start) : `<button class="sec" id="pt-${id}" data-act="edit" data-c="schedule" data-id="${id}">Kies tijd</button>`}${p.end ? `<small>tot ${esc(p.end)}</small>` : ''}</time>
       <div><h3><button class="link" id="pe-${id}" data-act="edit" data-c="schedule" data-id="${id}">${esc(p.title)}</button></h3>
       <div class="meta">${p.type ? `<span class="pill">${esc(p.type)}</span>` : ''}${p.who ? `<span>${p.type === 'Speech' ? 'Door' : 'Wie:'} <b>${esc(p.who)}</b></span>` : ''}${p.place ? `<span>${esc(p.place)}</span>` : ''}
       <button class="link" id="pn-${id}" data-act="${ns.length ? 'go-needs' : 'add'}" data-c="needs" data-part="${id}">${ns.length ? `${ns.filter(n => n.status === 'Binnen').length} van ${ns.length} benodigdheden binnen` : 'Benodigdheid toevoegen'}</button></div>
@@ -369,12 +401,17 @@ function todoGroups(m) {
     : {key: 'k-' + n.id, label: `Klaarzetten: ${n.name}${n.qty ? ` (${n.qty})` : ''}`, sub: n.status === 'Binnen' ? '' : `Let op: ${(n.status || STATUS[0]).toLowerCase()}`, done: !!n.ready, op: v => patch('needs', n.id, {ready: v}), c: 'needs', id: n.id};
   const groups = [], gen = mine(t => !ids.has(t.partId)), loose = list('needs').filter(n => !ids.has(n.partId)).map(need);
   if (pre) {
-    const gs = list('guests'), c = coming(), un = seating().un.length, chairs = tables().reduce((s, t) => s + t.seats, 0), info = [];
+    const gs = list('guests'), c = coming(), dag = dayGuests(), un = seating().un.length, chairs = tables().reduce((s, t) => s + t.seats, 0), info = [];
     const wait = gs.filter(g => !['Ja', 'Nee'].includes(g.rsvp)).length, tel = c.filter(g => !g.phone).length, diet = c.filter(g => g.diet), sig = dietSig();
     if (wait) info.push({label: `Aanwezigheid navragen bij ${pl(wait, 'gast', 'gasten')}`, tab: 'gasten'});
+    const inv = gs.filter(g => !g.invited && !['Ja', 'Nee'].includes(g.rsvp)).length, late = ps.filter(p => !p.start).length, debt = list('needs').reduce((s, n) => s + owed(n), 0);
+    if (inv) info.unshift({label: `Uitnodiging versturen aan ${pl(inv, 'gast', 'gasten')}`, tab: 'gasten'});
+    if (late) info.push({label: `Tijd kiezen voor ${pl(late, 'programmaonderdeel', 'programmaonderdelen')}`, tab: 'programma'});
+    for (const g of gs) if (g.rsvp === 'Nee' && g.speech) info.push({label: `${g.name} komt niet, maar staat wel met een speech in het programma`, tab: 'programma'});
+    if (debt) info.push({label: `Nog ${euro(debt)} te betalen`, tab: 'budget'});
     if (tel) info.push({label: `Telefoonnummer aanvullen bij ${pl(tel, 'gast', 'gasten')}`, tab: 'gasten'});
-    if (c.length && chairs < c.length) info.push({label: chairs ? `Nog ${pl(c.length - chairs, 'stoel', 'stoelen')} tekort in de tafelindeling` : 'Een tafelopstelling kiezen', tab: 'tafels'});
-    if (un && chairs) info.push({label: `${pl(un, 'gast', 'gasten')} een plek aan tafel geven`, tab: 'tafels'});
+    if (dag.length && chairs < dag.length) info.push({label: chairs ? `Nog ${pl(dag.length - chairs, 'stoel', 'stoelen')} tekort in de tafelindeling` : 'Een tafelopstelling kiezen', tab: 'tafels'});
+    if (un && chairs) info.push({label: `${pl(un, 'daggast', 'daggasten')} een plek aan tafel geven`, tab: 'tafels'});
     if (diet.length) info.push({key: 'diet', label: 'Allergieën doorgeven aan de cateraar', sub: diet.map(g => `${g.name}: ${g.diet}`).join('; '), done: settings().dietSig === sig, op: v => patch('settings', 'main', {dietSig: v ? sig : ''}), tab: 'gasten'});
     groups.push({title: 'Gasten en algemeen', items: [...info, ...loose, ...gen]});
   } else groups.push({title: 'Algemeen', items: [...loose, ...gen]});
@@ -384,8 +421,30 @@ function todoGroups(m) {
     ...(pre ? [] : [{key: 'h-' + p.id, label: `${p.title} is geweest`, sub: [p.who, p.place].filter(Boolean).join(', '), done: !!p.happened, op: v => patch('schedule', p.id, {happened: v}), c: 'schedule', id: p.id}])]});
   return groups.filter(g => g.items.length);
 }
+/* ---------- budget: de bedragen staan bij de benodigdheden ---------- */
+const owed = n => Math.max(0, num(n.cost, 0, 0) - num(n.paid, 0, 0));
+function renderBudget() {
+  const s = settings(), all = list('needs'), sum = (a, f) => a.reduce((t, n) => t + f(n), 0), cost = n => num(n.cost, 0, 0), paid = n => num(n.paid, 0, 0);
+  if (document.activeElement !== $('b-total')) $('b-total').value = s.budget ? s.budget.toLocaleString('nl-NL') : '';
+  const has = all.filter(n => cost(n) || paid(n)), total = sum(all, cost), p = sum(all, paid), room = num(s.budget, 0, 0) - total, none = all.length - has.length;
+  if (!has.length) return put('budget', empty('Nog geen bedragen', 'Vul bij een benodigdheid in wat die kost en wat al betaald is, of voeg hier een losse post toe, zoals de zaalhuur.', '<button data-act="add" data-c="needs" id="e-c">Eerste kostenpost</button>'));
+  const ps = parts(), ids = new Set(ps.map(x => x.id)), groups = [{title: 'Algemeen', ns: has.filter(n => !ids.has(n.partId))}, ...ps.map(x => ({title: x.title, ns: has.filter(n => n.partId === x.id)}))].filter(g => g.ns.length);
+  const big = [[euro(total), 'verwachte kosten'], [euro(p), 'betaald'], [euro(sum(all, owed)), 'nog te betalen'], ...(s.budget ? [[euro(Math.abs(room)), room < 0 ? 'boven budget' : 'nog vrij', room < 0]] : [])];
+  put('budget', `<div class="sum">${big.map(([n, l, bad]) => `<span class="${bad ? 'bad' : ''}"><b>${n}</b>${l}</span>`).join('')}</div>${s.budget ? meter(Math.min(total, s.budget), s.budget) : ''}
+    ${none ? `<p class="lead">Bij ${pl(none, 'benodigdheid', 'benodigdheden')} staat nog geen bedrag. <button class="link" data-act="go" data-tab="benodigdheden">Bekijk benodigdheden</button></p>` : ''}` +
+    groups.map(g => `<section class="grp"><div class="bar"><h3>${esc(g.title)}</h3><p>${euro(sum(g.ns, cost))}</p></div><table class="stack"><thead><tr><th style="width:36%">Post<th style="width:25%">Leverancier<th class="r">Kosten<th class="r">Betaald<th class="r">Nog te betalen</tr></thead><tbody>${g.ns.sort((a, b) => cost(b) - cost(a)).map(n => `<tr><td class="nm"><button class="link" id="bu-${esc(n.id)}" data-act="edit" data-c="needs" data-id="${esc(n.id)}">${esc(n.name)}</button></td><td data-l="Leverancier">${esc(n.supplier)}</td><td class="r" data-l="Kosten">${euro(cost(n))}</td><td class="r" data-l="Betaald">${euro(paid(n))}</td><td class="r" data-l="Te betalen">${owed(n) ? `<b>${euro(owed(n))}</b>` : 'Voldaan'}</td></tr>`).join('')}</tbody></table></section>`).join(''));
+}
+
+/* ---------- contacten ---------- */
+function renderContacts() {
+  const cs = list('contacts').sort((a, b) => mins(a.arrive) - mins(b.arrive) || cmp(a.role, b.role));
+  put('contacts', cs.length ? `<table class="stack"><thead><tr><th>Naam<th>Rol<th>Telefoon<th>Aanwezig vanaf<th>Notities</tr></thead><tbody>${cs.map(c => `<tr><td class="nm"><button class="link" id="ce-${esc(c.id)}" data-act="edit" data-c="contacts" data-id="${esc(c.id)}">${esc(c.name)}</button></td><td data-l="Rol">${esc(c.role)}</td><td data-l="Telefoon">${c.phone ? `<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : ''}</td><td data-l="Vanaf">${esc(c.arrive)}</td><td data-l="Notities">${esc(c.notes)}</td></tr>`).join('')}</tbody></table>` :
+    empty('Wie bel je op de dag zelf?', 'Zet hier de ceremoniemeester, fotograaf, cateraar, DJ en locatie bij elkaar, met telefoonnummer en aankomsttijd.', '<button data-act="add" data-c="contacts" id="e-k">Eerste contact toevoegen</button>'));
+}
+
 let todoOps = {};
 function renderTodo() {
+  $('add-tips').hidden = list('todos').some(t => t.tip);
   for (const m of ['vooraf', 'dag']) $('m-' + m).setAttribute('aria-pressed', ui.todo === m);
   const gs = todoGroups(ui.todo), items = gs.flatMap(g => g.items), done = items.filter(i => i.done).length, hide = $('t-hide').checked;
   todoOps = Object.fromEntries(items.filter(i => i.op).map(i => [i.key, i.op]));
@@ -404,12 +463,12 @@ function render() {
   if (d) { const n = Math.round((d - localDay(today())) / 864e5); sub = `${d.toLocaleDateString('nl-NL', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'})}${s.venue ? ', ' + s.venue : ''}. ${n > 0 ? `Nog ${pl(n, 'dag', 'dagen')}.` : n ? '' : 'Vandaag is het zover!'}`; }
   $('subtitle').textContent = ready ? sub : 'Gegevens laden…';
   const open = ready ? todoGroups('vooraf').flatMap(g => g.items).filter(i => !i.done).length : 0;
-  const count = {gasten: list('guests').length, tafels: list('tables').length, programma: list('schedule').length, benodigdheden: list('needs').length, todo: open};
+  const count = {gasten: list('guests').length, tafels: list('tables').length, programma: list('schedule').length, benodigdheden: list('needs').length, contacten: list('contacts').length, todo: open};
   put('tabs', TABS.map(([k, l]) => `<a href="#${k}" id="a-${k}"${k === cur ? ' aria-current="page"' : ''}>${l}${count[k] ? `<small>${count[k]}</small>` : ''}</a>`).join(''));
   if (cur !== shown) { shown = cur; const a = $('a-' + cur), n = $('tabs'); n.scrollLeft = a.offsetLeft - n.offsetLeft - (n.clientWidth - a.offsetWidth) / 2; }
   for (const [k] of TABS) $('tab-' + k).hidden = !ready || k !== cur;
   if (!ready) return;
-  ({gasten: renderGuests, tafels: () => { if (!folded) { folded = true; $('explore').open = !list('tables').length; } renderOptions(); renderPlan(); }, programma: renderSchedule, benodigdheden: renderNeeds, todo: renderTodo})[cur]();
+  ({gasten: renderGuests, tafels: () => { if (!folded) { folded = true; $('explore').open = !list('tables').length; } renderOptions(); renderPlan(); }, programma: renderSchedule, benodigdheden: renderNeeds, budget: renderBudget, contacten: renderContacts, todo: renderTodo})[cur]();
 }
 
 /* ---------- formulieren ---------- */
@@ -417,31 +476,33 @@ const opt = a => a.map(x => Array.isArray(x) ? x : [x, x || '–']);
 const partOpts = () => [['', 'Algemeen'], ...parts().map(p => [p.id, [p.start, p.title].filter(Boolean).join(' ')])];
 const FORMS = {
   guests: {add: 'Gast toevoegen', edit: 'Gast bewerken', more: 1, what: 'Gast', fields: () => [
-    ['name', 'Naam', 'text', {req: 1, full: 1}], ['phone', 'Telefoonnummer', 'tel'], ['gender', 'Man of vrouw', 'select', {o: opt(['', 'Vrouw', 'Man', 'Anders'])}],
+    ['name', 'Naam', 'text', {req: 1, full: 1}], ['kind', 'Dag of avond', 'select', {o: opt(['Daggast', 'Avondgast'])}], ['phone', 'Telefoonnummer', 'tel'], ['gender', 'Man of vrouw', 'select', {o: opt(['', 'Vrouw', 'Man', 'Anders'])}],
     ['side', 'Hoort bij', 'select', {o: opt(['', 'Bruid', 'Bruidegom', 'Beiden'])}], ['relation', 'Relatie', 'text', {ph: 'Zus, collega, studievriend', dl: [...new Set(list('guests').map(g => g.relation).filter(Boolean))]}],
-    ['diet', 'Allergieën of dieetwensen', 'text', {full: 1, ph: 'Noten, glutenvrij, vegetarisch'}], ['rsvp', 'Komt deze gast?', 'select', {o: opt(['Nog onbekend', 'Ja', 'Nee'])}]]},
+    ['diet', 'Allergieën of dieetwensen', 'text', {full: 1, ph: 'Noten, glutenvrij, vegetarisch'}], ['rsvp', 'Komt deze gast?', 'select', {o: opt(['Nog onbekend', 'Ja', 'Nee']), full: 1}],
+    ['speech', 'Wil speechen (komt in het dagprogramma)', 'checkbox', {full: 1}], ['child', 'Is een kind', 'checkbox'], ['invited', 'Uitnodiging verstuurd', 'checkbox']]},
   tables: {add: 'Tafel toevoegen', edit: 'Tafel bewerken', what: 'Tafel', fields: () => [['name', 'Naam', 'text', {req: 1, full: 1}], ['shape', 'Vorm', 'select', {o: Object.entries(SHAPES)}], ['seats', 'Aantal stoelen', 'number', {min: 1, max: 400}]]},
   schedule: {add: 'Onderdeel toevoegen', edit: 'Onderdeel bewerken', more: 1, what: 'Onderdeel', fields: () => [
     ['title', 'Wat gebeurt er?', 'text', {req: 1, full: 1, ph: 'Speech van de getuige'}], ['start', 'Begint om', 'time'], ['end', 'Eindigt om', 'time'],
-    ['type', 'Soort', 'select', {o: opt(['', 'Voorbereiding', 'Ceremonie', 'Speech', 'Eten en drinken', 'Muziek en dans', 'Foto', 'Verrassing', 'Vervoer', 'Anders'])}], ['who', 'Wie', 'text', {ph: 'Spreker of verantwoordelijke'}],
+    ['type', 'Soort', 'select', {o: opt(['', 'Voorbereiding', 'Ceremonie', 'Speech', 'Eten en drinken', 'Muziek en dans', 'Foto', 'Verrassing', 'Vervoer', 'Anders'])}], ['who', 'Wie', 'text', {ph: 'Spreker of verantwoordelijke', dl: list('guests').map(g => g.name)}],
     ['place', 'Waar', 'text', {full: 1}], ['notes', 'Notities', 'textarea', {full: 1}], ['prepared', 'Alles is voorbereid', 'checkbox', {full: 1}]]},
   needs: {add: 'Benodigdheid toevoegen', edit: 'Benodigdheid bewerken', more: 1, what: 'Benodigdheid', fields: () => [
     ['name', 'Wat is er nodig?', 'text', {req: 1, full: 1}], ['partId', 'Voor welk onderdeel', 'select', {o: partOpts(), full: 1}], ['qty', 'Aantal', 'text'], ['due', 'Nodig op', 'date'],
-    ['supplier', 'Leverancier', 'text', {dl: [...new Set(list('needs').map(n => n.supplier).filter(Boolean))]}], ['url', 'Link', 'url', {ph: 'www.leverancier.nl'}], ['status', 'Status', 'select', {o: opt(STATUS)}], ['update', 'Statusupdate', 'text', {ph: 'Wordt dinsdag bezorgd'}]]},
+    ['supplier', 'Leverancier', 'text', {dl: [...new Set(list('needs').map(n => n.supplier).filter(Boolean))]}], ['url', 'Link', 'url', {ph: 'www.leverancier.nl'}], ['status', 'Status', 'select', {o: opt(STATUS)}], ['update', 'Statusupdate', 'text', {ph: 'Wordt dinsdag bezorgd'}], ['cost', 'Kosten (€)', 'money', {ph: '1.250,00'}], ['paid', 'Al betaald (€)', 'money']]},
+  contacts: {add: 'Contact toevoegen', edit: 'Contact bewerken', more: 1, what: 'Contact', fields: () => [['name', 'Naam', 'text', {req: 1, full: 1}], ['role', 'Rol', 'text', {ph: 'Ceremoniemeester, fotograaf, DJ'}], ['phone', 'Telefoonnummer', 'tel'], ['arrive', 'Aanwezig vanaf', 'time'], ['notes', 'Notities', 'textarea', {full: 1}]]},
   todos: {add: 'Eigen taak toevoegen', edit: 'Taak bewerken', more: 1, what: 'Taak', fields: () => [
     ['title', 'Wat moet er gebeuren?', 'text', {req: 1, full: 1}], ['when', 'Wanneer', 'select', {o: [['vooraf', 'Vooraf regelen'], ['dag', 'Op de dag zelf']]}], ['partId', 'Bij onderdeel', 'select', {o: partOpts()}], ['who', 'Wie', 'text'], ['due', 'Vóór', 'date']]},
   settings: {edit: 'Bruidspaar en datum', what: 'Gegevens', fields: () => [['bride', 'Bruid', 'text'], ['groom', 'Bruidegom', 'text'], ['date', 'Trouwdatum', 'date'], ['venue', 'Locatie', 'text']]},
-  bulk: {add: 'Lijst plakken', fields: () => [['text', 'Eén gast per regel, of plak kolommen uit Excel', 'textarea', {full: 1, req: 1, rows: 9, ph: 'Naam; telefoon; man of vrouw; bruid of bruidegom; relatie; allergieën'}]], intro: 'Alleen de naam is genoeg. De volgorde is: naam, telefoon, man of vrouw, bruid of bruidegom, relatie, allergieën.'},
+  bulk: {add: 'Lijst plakken', fields: () => [['kind', 'Deze gasten zijn', 'select', {o: [['Daggast', 'Daggasten'], ['Avondgast', 'Avondgasten']], full: 1}], ['text', 'Eén gast per regel, of plak kolommen uit Excel', 'textarea', {full: 1, req: 1, rows: 9, ph: 'Naam; telefoon; man of vrouw; bruid of bruidegom; relatie; allergieën'}]], intro: 'Alleen de naam is genoeg. De volgorde is: naam, telefoon, man of vrouw, bruid of bruidegom, relatie, allergieën. Staat er op een regel ‘dag’ of ‘avond’, dan gaat dat voor.'},
 };
 function openForm(c, id, preset = {}) {
   if (!ready) return;
   const F = FORMS[c], doc = {...(id ? data[c][id] : {}), ...preset}, isEdit = !!id;
   dlg = {c, id, preset};
   $('form').innerHTML = `<h2>${isEdit ? F.edit : F.add}</h2>${F.intro ? `<p style="margin-bottom:14px">${F.intro}</p>` : ''}<div class="fields">${F.fields().map(([k, l, t, o = {}]) => {
-    const v = doc[k] ?? '', a = `id="q-${k}" name="${k}"`, cl = o.full ? 'full' : '';
+    const v = t === 'money' && typeof doc[k] === 'number' ? String(doc[k]).replace('.', ',') : doc[k] ?? '', a = `id="q-${k}" name="${k}"`, cl = o.full ? 'full' : '';
     if (t === 'checkbox') return `<label class="chk ${cl}"><input type="checkbox" ${a}${v ? ' checked' : ''}>${l}</label>`;
     return `<label class="${cl}">${l}${t === 'select' ? `<select ${a}>${o.o.map(([x, y]) => `<option value="${esc(x)}"${String(v) === x ? ' selected' : ''}>${esc(y)}</option>`).join('')}</select>` : t === 'textarea' ? `<textarea ${a} rows="${o.rows || 3}" placeholder="${esc(o.ph)}">${esc(v)}</textarea>` :
-      `<input type="${t === 'url' ? 'text' : t}" ${t === 'url' ? 'inputmode="url"' : ''} ${a} value="${esc(v)}" autocomplete="off" placeholder="${esc(o.ph)}"${o.min ? ` min="${o.min}" max="${o.max}"` : ''}${o.dl ? ` list="dl-${k}"` : ''}>${o.dl ? `<datalist id="dl-${k}">${o.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`}</label>`;
+      `<input type="${t === 'url' || t === 'money' ? 'text' : t}" ${t === 'url' ? 'inputmode="url"' : t === 'money' ? 'inputmode="decimal"' : ''} ${a} value="${esc(v)}" autocomplete="off" placeholder="${esc(o.ph)}"${o.min ? ` min="${o.min}" max="${o.max}"` : ''}${o.dl ? ` list="dl-${k}"` : ''}>${o.dl ? `<datalist id="dl-${k}">${o.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`}</label>`;
   }).join('')}</div><p id="err" role="alert"></p><div class="acts"><button type="submit" value="save">Opslaan</button>${F.more && !isEdit ? '<button type="submit" class="sec" value="more">Opslaan en volgende</button>' : ''}<button type="button" class="sec" data-act="close">Annuleren</button>${isEdit && c !== 'settings' ? '<button type="button" class="sec del" data-act="delete">Verwijderen</button>' : ''}</div>`;
   if (!$('dlg').open) $('dlg').showModal();
   $('form').querySelector('input,textarea,select')?.focus();
@@ -452,21 +513,25 @@ $('form').addEventListener('submit', e => {
   e.preventDefault(); if (!dlg) return;
   const {c, id, preset} = dlg, F = FORMS[c], v = formVals(), miss = F.fields().find(f => f[3]?.req && !v[f[0]]);
   if (miss) { $('err').textContent = `Vul in: ${miss[1].replace(/\?$/, '').toLowerCase()}.`; return $('q-' + miss[0]).focus(); }
-  if (c === 'bulk') return importLines(v.text);
+  if (c === 'bulk') return importLines(v.text, v.kind);
+  for (const [k, l, t] of F.fields()) if (t === 'money') { const raw = v[k]; v[k] = money(raw); if (v[k] === null) { $('err').textContent = `${l.replace(' (€)', '')}: vul een bedrag in, bijvoorbeeld 1.250,00.`; return $('q-' + k).focus(); } }
   if (c === 'needs' && v.url && !link(v.url)) { $('err').textContent = 'Deze link klopt niet. Gebruik bijvoorbeeld www.leverancier.nl.'; return $('q-url').focus(); }
   const old = id && data[c][id];
   if (c === 'tables') { v.seats = Math.round(num(v.seats, 8, 1, 400)); if (!old) Object.assign(v, freeSpot(v.shape, v.seats), {rot: 0}); }
   if (c === 'needs') { if (!old || old.status !== v.status || (old.update || '') !== v.update) v.updated = today(); if (v.status === 'Binnen' && old?.status !== 'Binnen') v.prev = old?.status || STATUS[0]; }
   const nid = id || (c === 'settings' ? 'main' : uid());
-  if (!commit([[c, nid, {...old, ...v}]], `${F.what} opgeslagen.`)) return;
+  const doc = {...old, ...v}, extra = c === 'guests' ? speechOps(nid, doc) : c === 'schedule' ? linkPart(doc, old) : [];
+  const made = c === 'guests' && v.speech && !old?.speech;
+  if (!commit([[c, nid, doc], ...extra], made ? `${v.name} opgeslagen. De speech staat in het dagprogramma${extra[0]?.[2]?.start || speechOf(nid)?.start ? '' : '; kies daar nog een tijd'}.` : `${F.what} opgeslagen.`)) return;
   if (c === 'tables') { ui.sel = nid; render(); }
-  if (e.submitter?.value === 'more') openForm(c, null, c === 'guests' ? {side: v.side, relation: v.relation} : c === 'needs' || c === 'todos' ? {partId: v.partId, when: v.when} : c === 'schedule' ? {start: v.end} : preset);
+  if (e.submitter?.value === 'more') openForm(c, null, c === 'guests' ? {side: v.side, relation: v.relation, kind: v.kind, invited: v.invited} : c === 'needs' || c === 'todos' ? {partId: v.partId, when: v.when} : c === 'schedule' ? {start: v.end} : preset);
   else $('dlg').close();
 });
-function importLines(text) {
+function importLines(text, kind) {
   const g = s => /^(v|vrouw|f)$/i.test(s) ? 'Vrouw' : /^(m|man)$/i.test(s) ? 'Man' : s ? 'Anders' : '', si = s => /^bruidegom$/i.test(s) ? 'Bruidegom' : /^bruid$/i.test(s) ? 'Bruid' : /^beide[n]?$/i.test(s) ? 'Beiden' : '';
   const ops = text.split(/\r?\n/).map(l => l.split(/[;\t]/).map(x => x.trim())).filter(r => r[0] && !/^naam$/i.test(r[0]))
-    .map(r => ['guests', uid(), {name: r[0], phone: r[1] || '', gender: g(r[2] || ''), side: si(r[3] || ''), relation: r[4] || '', diet: r.slice(5).filter(Boolean).join(', '), rsvp: 'Nog onbekend'}]);
+    .map(r => { const w = r.slice(1).find(x => /^(dag|avond)(gast)?$/i.test(x)); return [r.filter((x, i) => !i || x !== w), w ? (/^a/i.test(w) ? 'Avondgast' : 'Daggast') : kind]; })
+    .map(([r, kd]) => ['guests', uid(), {kind: kd, name: r[0], phone: r[1] || '', gender: g(r[2] || ''), side: si(r[3] || ''), relation: r[4] || '', diet: r.slice(5).filter(Boolean).join(', '), rsvp: 'Nog onbekend'}]);
   if (!ops.length) { $('err').textContent = 'Er staat nog geen naam in de lijst.'; return; }
   if (commit(ops, `${pl(ops.length, 'gast', 'gasten')} toegevoegd.`)) $('dlg').close();
 }
@@ -493,9 +558,21 @@ function template() {
   }
   commit(ops, 'Voorbeeldprogramma toegevoegd, met benodigdheden.');
 }
+const TIPS = [                        // [dagen vooraf, taak]; 0 = op de dag zelf
+  [240, 'Ceremoniemeester kiezen'], [180, 'Voorgenomen huwelijk melden bij de gemeente (uiterlijk 2 weken vooraf)'], [150, 'Overnachting regelen voor gasten van ver'], [120, 'Getuigen vragen en doorgeven aan de gemeente (2 tot 4)'],
+  [60, 'Trouwringen passen en laten graveren'], [30, 'Plan maken voor sneeuw, gladheid en regen'], [30, 'Vervoer en parkeren regelen, ook voor de terugreis'], [21, 'Trouwkleding voor het laatst passen'], [21, 'Lengte en onderwerp afstemmen met de sprekers'],
+  [14, 'Definitief aantal daggasten, avondgasten en allergieën doorgeven aan de cateraar'], [14, 'Lijst met groepsfoto’s naar de fotograaf sturen'], [7, 'Dagprogramma sturen naar ceremoniemeester en leveranciers'], [1, 'Identiteitsbewijzen en ringen klaarleggen'],
+  [0, 'Noodtasje meenemen: naaigarnituur, pleisters, paracetamol'], [0, 'Cadeaus en enveloppen veilig laten opbergen'], [0, 'Decoratie en gehuurde spullen laten ophalen of inpakken']];
+function tips() {
+  const d = localDay(settings().date);
+  commit(TIPS.map(([n, title]) => {
+    let due = ''; if (d && n) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - n); due = [x.getFullYear(), x.getMonth() + 1, x.getDate()].map(v => String(v).padStart(2, '0')).join('-'); if (due < today()) due = ''; }
+    return ['todos', uid(), {title, when: n ? 'vooraf' : 'dag', due, tip: true}];
+  }), `${TIPS.length} taken toegevoegd${d ? '' : '. Vul de trouwdatum in voordat je ze toevoegt om ook streefdata te krijgen'}.`);
+}
 function autoseat() {
   const {map, un} = seating(), free = tables().filter(t => t.shape !== 'hoofd').flatMap(t => map[t.id].map((q, i) => q ? null : [t.id, i]).filter(Boolean));
-  if (!un.length) return toast('Alle gasten hebben al een plek.');
+  if (!un.length) return toast('Alle daggasten hebben al een plek.');
   if (!free.length) return toast('Er zijn geen vrije stoelen. Voeg eerst tafels toe.');
   un.sort((a, b) => cmp(a.side || 'z', b.side || 'z') || cmp(a.relation || 'z', b.relation || 'z') || cmp(a.name, b.name));
   const ops = un.slice(0, free.length).map((g, i) => patch('guests', g.id, {tableId: free[i][0], seat: free[i][1]}));
@@ -532,11 +609,11 @@ async function exportAll() {
 
 /* ---------- klikken en wijzigen ---------- */
 const ACT = {
-  settings: () => openForm('settings', 'main'), backup: openBackup, bulk: () => openForm('bulk'), 'copy-diet': copyDiet, template, autoseat, export: exportAll,
+  settings: () => openForm('settings', 'main'), backup: openBackup, tips, bulk: () => openForm('bulk'), 'copy-diet': copyDiet, template, autoseat, export: exportAll,
   'pick-file': () => $('file').click(), close: () => $('dlg').close(),
   add: b => openForm(b.dataset.c, null, b.dataset.c === 'tables' ? {name: `Tafel ${1 + Math.max(0, ...tables().map(t => +(/^Tafel (\d+)$/.exec(t.name)?.[1] || 0)))}`, shape: 'rond', seats: plan().per} : b.dataset.c === 'todos' ? {when: ui.todo} : {partId: b.dataset.part || ''}),
   edit: b => data[b.dataset.c][b.dataset.id] && openForm(b.dataset.c, b.dataset.id),
-  delete: () => { const {c, id} = dlg, d = data[c][id]; $('dlg').close(); if (d) commit([[c, id, null]], `${d.name || d.title} verwijderd.`); },
+  delete: () => { const {c, id} = dlg, d = data[c][id]; $('dlg').close(); if (d) commit([[c, id, null], ...(c === 'guests' ? speechOps(id, null) : c === 'schedule' ? linkPart(null, d) : [])], `${d.name || d.title} verwijderd.`); },
   go: b => location.hash = b.dataset.tab,
   'go-needs': b => { const id = 'need-' + b.dataset.part; $('n-q').value = $('n-status').value = ''; location.hash = 'benodigdheden'; setTimeout(() => $(id)?.scrollIntoView({block: 'center'}), 80); },
   mode: b => { ui.todo = b.dataset.m; render(); },
@@ -551,7 +628,9 @@ const ACT = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b); });
 document.addEventListener('change', e => {
   const t = e.target, d = t.dataset;
-  if (d.rsvp) commit([patch('guests', d.rsvp, {rsvp: t.value})]);
+  if (d.kind) commit([patch('guests', d.kind, {kind: t.value})], t.value === 'Avondgast' && data.guests[d.kind].tableId ? `${data.guests[d.kind].name} is nu avondgast en heeft geen stoel meer.` : '');
+  else if (t.id === 'b-total') { const v = money(t.value); if (v === null) toast('Vul een bedrag in, bijvoorbeeld 15.000.'); else commit([patch('settings', 'main', {budget: v})]); }
+  else if (d.rsvp) commit([patch('guests', d.rsvp, {rsvp: t.value})]);
   else if (d.status) commit([setStatus(d.status, t.value)]);
   else if (d.prep) commit([patch('schedule', d.prep, {prepared: t.checked})]);
   else if (d.todo) todoOps[d.todo] && commit([todoOps[d.todo](t.checked)]);
@@ -571,16 +650,6 @@ document.addEventListener('change', e => {
 for (const id of ['f-q', 'n-q']) $(id).addEventListener('input', render);
 addEventListener('hashchange', () => { ui.pick = null; render(); });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 150); });
-
-/* ---------- kerstslinger ---------- */
-{
-  let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647, W = 350, paths = ['', '', ''];
-  let balls = '';
-  const Y = x => 14 + 62 * Math.sin(Math.PI * (x % W) / W);
-  for (let x = 0; x < 1400; x += 1.5) { const y = Y(x), a = rnd() * Math.PI * 2, l = 14 + rnd() * 17; paths[Math.floor(rnd() * 3)] += `M${x} ${y.toFixed(1)}l${(Math.cos(a) * l).toFixed(1)} ${(Math.sin(a) * l).toFixed(1)}`; }
-  for (let x = 26; x < 1400; x += 43) { const y = Y(x) + rnd() * 14 - 5; balls += x % 2 ? `<circle cx="${x}" cy="${y}" r="4.5" fill="#fff3cf"/><circle cx="${x}" cy="${y}" r="11" fill="#fff3cf" opacity=".22"/>` : [[0, 0], [11, 5], [3, 11]].map(([a, b]) => `<circle cx="${x + a}" cy="${y + b}" r="6.5" fill="#c22f42"/><circle cx="${x + a - 2}" cy="${y + b - 2}" r="1.8" fill="#f8d9d3"/>`).join(''); }
-  $('garland').innerHTML = paths.map((p, i) => `<path d="${p}" stroke="${['#12301f', '#2c5c43', '#4d8062'][i]}" stroke-width="2.4" stroke-linecap="round" fill="none"/>`).join('') + balls;
-}
 
 /* ---------- start; bewaart een open formulier als de pagina een nieuwe versie krijgt ---------- */
 const hot = window.claude?.hot;
